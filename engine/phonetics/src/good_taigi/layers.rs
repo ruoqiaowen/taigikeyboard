@@ -204,7 +204,7 @@ pub(super) fn ring(s: &Stroke, out: &mut Output, base: &str, x: i32, y: i32) -> 
         return format!("{base}--{}", shortcut(s, tail));
     }
     out.literal = if s.mode == "poj" {
-        crate::display_rewrite::tl_display_to_poj_display(v)
+        super::poj_reading(s, v)
     } else {
         v.to_owned()
     };

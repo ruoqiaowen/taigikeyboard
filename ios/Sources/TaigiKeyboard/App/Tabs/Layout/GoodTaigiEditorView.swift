@@ -157,7 +157,7 @@ struct GoodTaigiEditorView: View {
                     }
                 }
                 layerPicker
-                GoodTaigiSlotBoard(bank: bank, layer: layer, values: bank.map { draft[$0] } ?? shownKey.map { faceLabels(of: $0, in: labels) } ?? [], selected: selected, partner: partner, onTap: tap)
+                GoodTaigiSlotBoard(bank: bank, layer: layer, values: bank.map { slotLabels(for: $0) } ?? shownKey.map { faceLabels(of: $0, in: labels) } ?? [], selected: selected, partner: partner, onTap: tap)
             }
             .calloutBubble { proxy in
                 guard let shownKey else { return nil }
@@ -191,6 +191,17 @@ struct GoodTaigiEditorView: View {
         // The tone key shows the bank being edited.
         request.tones = draft[bank == .stoppedTones ? .stoppedTones : .openTones]
         return RustEngineBridge.goodTaigi(request)?.labels ?? []
+    }
+
+    /// Display readings in the selected script, keeping the original values for editing and swaps.
+    private func slotLabels(for bank: GoodTaigiSlotBank) -> [String] {
+        let values = draft[bank]
+        guard mode == .poj, bank != .marks else { return values }
+        var request = switches.request(mode: mode, isFullWidth: true, layout: draft)
+        request.key = -2
+        request.shortcuts = values
+        guard let labels = RustEngineBridge.goodTaigi(request)?.labels, labels.count == values.count else { return values }
+        return labels
     }
 
     private func faceLabels(of key: Int, in labels: [String]) -> [String] {

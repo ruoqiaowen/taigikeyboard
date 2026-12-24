@@ -63,3 +63,7 @@ Defaults contain four banks of 18 (shortcuts, punctuation, ordinary tones and ch
 ## Scope
 
 Both platforms use native candidate, composition and input-mode controls. Browser lessons, practice records, efficiency pages, experimental whole-word and direct shortcut gestures, and fuzzy ranking are outside this change.
+
+### Reading labels in the layout editor
+
+In POJ the editor sends one bank (up to 18 stored values) in `GoodTaigiStroke.shortcuts` with key `-2`. The result's `labels` are for display only. The editor preserves the original values for swaps, edits and persistence. Tone shortcuts keep their `#` tag, literal `@` text stays verbatim, and punctuation skips the conversion. Both editors fall back to the stored values if the engine does not return a full bank.

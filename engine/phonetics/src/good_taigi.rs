@@ -302,15 +302,22 @@ fn nearest(row: Row<'_>, x: i32, y: i32) -> usize {
         })
         .unwrap_or(0)
 }
+fn poj_reading(s: &Stroke, text: &str) -> String {
+    let display = crate::display_rewrite::tl_display_to_poj_display(text);
+    if s.poj_dot {
+        display.replace("--", "·")
+    } else {
+        display
+    }
+}
+
 // Shortcuts are stored as readings, but the preedit takes keystrokes.
 fn shortcut(s: &Stroke, t: &str) -> String {
     match (s.mode.as_str(), t) {
         ("tps", "n") => "ㄣ".into(),
         ("tps", _) if t.chars().any(crate::tps::is_tps_char) => t.into(),
         ("tps", _) => crate::tps::tps_num_from_tl(t),
-        ("poj", _) => crate::external_lookup::digit_tone_form(
-            &crate::display_rewrite::tl_display_to_poj_display(t),
-        ),
+        ("poj", _) => crate::external_lookup::digit_tone_form(&poj_reading(s, t)),
         _ => crate::external_lookup::digit_tone_form(t),
     }
 }
@@ -451,7 +458,7 @@ fn legend(s: &Stroke, key: i32, t: &str) -> String {
             return shortcut(s, t);
         }
         if s.mode == "poj" {
-            return crate::display_rewrite::tl_display_to_poj_display(t);
+            return poj_reading(s, t);
         }
     }
     if s.mode == "tps" {
@@ -910,7 +917,12 @@ fn quick_turn(s: &Stroke, out: &mut Output, previous: Option<&str>) -> bool {
             if left { y } else { 0 },
         );
         token.push_str(&encode(s, &suffix.replace("-á", "-a2")));
-        shown.push_str(&suffix);
+        // The typed neutral suffix includes tone digits. Show the wheel's reading instead.
+        if s.mode == "poj" && suffix.starts_with("--") {
+            shown.push_str(&out.labels[out.picked as usize]);
+        } else {
+            shown.push_str(&suffix);
+        }
     } else if x >= threshold && x > y.abs() {
         shown.push('n');
         if s.mode == "tps" {
@@ -996,6 +1008,24 @@ fn decode(s: &Stroke) -> Output {
         s
     };
     let mut out = Output::default();
+    if s.key == -2 {
+        // The layout editor projects one bank without changing its stored values or tags.
+        out.labels = s
+            .shortcuts
+            .iter()
+            .take(18)
+            .map(|slot| {
+                if s.mode != "poj" || slot.starts_with('@') {
+                    slot.clone()
+                } else if let Some(word) = slot.strip_prefix('#') {
+                    format!("#{}", poj_reading(s, word))
+                } else {
+                    poj_reading(s, slot)
+                }
+            })
+            .collect();
+        return out;
+    }
     if s.key == -1 {
         out.defaults = QUICK.into_iter().chain(MARKS).map(str::to_string).collect();
         for bank in [layers::OPEN, layers::STOP, layers::RING] {
@@ -1175,6 +1205,69 @@ fn decode(s: &Stroke) -> Output {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn poj_shortcuts_match_their_labels_and_keep_literal_text() {
+        let mut s = Stroke {
+            mode: "poj".into(),
+            key: 17,
+            path: vec![0, 0, 320, 0, 90, 380],
+            ..Default::default()
+        };
+        let held = resolve(&s);
+        assert_eq!(held.preview, "góa");
+        assert_eq!(held.tokens, ["goa2"]);
+        s.path = vec![0, 0, 320, -90, -90, 380];
+        for (dot, expected) in [(false, "--lah"), (true, "·lah")] {
+            s.poj_dot = dot;
+            let out = resolve(&s);
+            assert_eq!(out.labels[6], expected);
+            assert_eq!(out.preview, expected);
+            assert_eq!(out.tokens, [expected]);
+        }
+        s.ring = layers::RING.map(str::to_string).to_vec();
+        s.previous = "@q:guá".into();
+        s.path = vec![0, 0, 0, -100, 0, 80, -100, 100, 150];
+        let turn = resolve(&s);
+        assert_eq!(turn.preview, "góa·á");
+        assert_eq!(turn.tokens, ["goa2·a2"]);
+        s.previous.clear();
+        s.ring[7] = " guá ".into();
+        let mut ring = Output::default();
+        layers::ring(&s, &mut ring, "a", 0, -100);
+        assert_eq!(ring.labels[7], "góa");
+        assert_eq!(ring.literal, " góa ");
+        assert_eq!(layers::label(&s, "#tsia̍h"), "chia̍h");
+        assert_eq!(layers::label(&s, "@tsia̍h"), "tsia̍h");
+        s.key = -2;
+        s.shortcuts = [
+            "guá",
+            "--lah",
+            " guá ",
+            "#tsia̍h",
+            "@tsia̍h",
+            "斷候選",
+            "↻",
+            "",
+        ]
+        .map(str::to_string)
+        .to_vec();
+        assert_eq!(
+            resolve(&s).labels,
+            [
+                "góa",
+                "·lah",
+                " góa ",
+                "#chia̍h",
+                "@tsia̍h",
+                "斷候選",
+                "↻",
+                ""
+            ]
+        );
+        s.mode = "tl".into();
+        assert_eq!(resolve(&s).labels, s.shortcuts);
+    }
+
     #[test]
     fn a_function_key_has_no_preview() {
         let tap = |key, y| {

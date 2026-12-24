@@ -281,6 +281,23 @@ internal fun GoodTaigiEditorScreen(
             // The key the bubble is about: the open one, unless it is the place of the removed emoji key.
             val shownKey = openKey.takeUnless { it == EMOJI_KEY && !draft.arrangement.hasEmojiKey }
             val slots = if (shownBank != null) values(shownBank) else shownKey?.let(labels::getOrNull).orEmpty()
+            // Only project the labels. Swaps and edits keep the original slot values.
+            val slotLabels =
+                remember(slots, shownBank, grid, mode) {
+                    if (mode == "poj" && shownBank != null && shownBank != GoodTaigiSlotBank.MARKS) {
+                        val request =
+                            grid
+                                .request(GoodTaigiPage.GOOD_TAIGI_PAGE_TAIGI, mode, raw = "", isFullWidth = true, left = false)
+                                .toBuilder()
+                                .setKey(-2)
+                                .clearShortcuts()
+                                .addAllShortcuts(slots)
+                                .build()
+                        RustEngineBridge.goodTaigi(request)?.labelsList?.takeIf { it.size == slots.size } ?: slots
+                    } else {
+                        slots
+                    }
+                }
             val layerTitles = listOf(L10n.layoutGridFlick, L10n.layoutGridHoldFlick)
             val header: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
@@ -339,7 +356,7 @@ internal fun GoodTaigiEditorScreen(
                             onSelect = { if (it != layer) show(openKey, bank, it) },
                             enabled = shownBank != null && shownBank.layers > 1,
                         )
-                        GoodTaigiSlotBoard(bank = shownBank, layer = layer, values = slots, selected = selected, partner = partner, onTap = ::tap)
+                        GoodTaigiSlotBoard(bank = shownBank, layer = layer, values = slotLabels, selected = selected, partner = partner, onTap = ::tap)
                     }
 
                     LayoutEditorActions(
