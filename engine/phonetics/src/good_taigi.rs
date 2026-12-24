@@ -806,13 +806,8 @@ fn split_candidate(s: &Stroke, out: &mut Output) {
         }
         out.tokens.push(rest.into());
         if is_shortcut {
-            out.endpoint = match (valid(tail), s.previous.as_str()) {
-                (true, _) => "@quick",
-                // The second of two taps has split again, so a flick after it is a plain one.
-                (false, "@split") => "",
-                (false, _) => "@split",
-            }
-            .into();
+            // A quick second press uses the pre-split text, regardless of its length.
+            out.endpoint = "@quick".into();
         }
         return;
     }
@@ -845,22 +840,8 @@ fn space_action(s: &Stroke, elapsed: i32) -> &'static str {
     }
 }
 
-/// Whether the second touch of a double tap replaces what the first one did. After splitting a longer
-/// word (`@split`) a second tap splits again; only a flick is the second bank's, or a turn back from one
-/// of its landings.
 fn replaces_first_tap(s: &Stroke) -> bool {
-    match s.previous.as_str() {
-        "@quick" => true,
-        "@split" => {
-            let path = s.path.as_chunks::<3>().0;
-            path.last().is_some_and(|p| {
-                nearest(["x"; 9], p[0].clamp(-800, 800), p[1].clamp(-800, 800)) != 0
-            }) || path
-                .iter()
-                .any(|p| p[0].unsigned_abs().max(p[1].unsigned_abs()) >= 64)
-        }
-        _ => false,
-    }
+    s.previous == "@quick"
 }
 
 /// The shortcut bank a stroke reads: the second one after a hold or a double tap.
@@ -1424,7 +1405,7 @@ mod tests {
                 let r = resolve(&s);
                 assert_eq!(r.action, "split");
                 assert_eq!(r.tokens, [rest], "{mode} {word}");
-                assert_eq!(r.endpoint, "@split");
+                assert_eq!(r.endpoint, "@quick");
             }
         }
         s.mode = "tps".into();
@@ -1554,20 +1535,21 @@ mod tests {
     }
 
     #[test]
-    fn quick_taps_keep_splitting_a_long_word() {
-        let out = double_tap("tl", "tithauhong", "ti-thauhong", &[0, 0, 40]);
-        assert_eq!((out.action.as_str(), out.replace), ("split", false));
-        assert_eq!(out.tokens, ["uhong"]);
-        // A flick after two splits is a shortcut of the first bank.
-        assert_eq!(out.endpoint, "");
-        // A tap that wobbles is still a tap; a short slanted flick is a flick.
-        let out = double_tap(
-            "tl",
-            "tithauhong",
-            "ti-thauhong",
-            &[0, 0, 0, 20, 0, 20, 0, 0, 40],
-        );
-        assert_eq!((out.action.as_str(), out.replace), ("split", false));
+    fn double_tap_repeats_only_the_final_syllable_of_a_long_word() {
+        for (mode, raw, split, token) in [
+            ("tl", "huetshiatsiam", "hu-etshiatsiam", "-tsiam"),
+            ("tl", "huetshiatsiam7", "hu-etshiatsiam7", "-tsiam7"),
+            ("tl", "hue-tshiatsiam", "hue-tshi-atsiam", "-tsiam"),
+            ("poj", "hoechhiachiam", "ho-echhiachiam", "-chiam"),
+            ("tl", "tithauhong", "ti-thauhong", "-hong"),
+        ] {
+            for path in [&[0, 0, 40][..], &[0, 0, 0, 20, 0, 20, 0, 0, 40]] {
+                let out = double_tap(mode, raw, split, path);
+                assert_eq!(out.action, "repeat", "{mode} {raw}");
+                assert!(out.replace);
+                assert_eq!(out.tokens, [token]);
+            }
+        }
         assert!(double_tap("tl", "tithauhong", "ti-thauhong", &[0, 0, 0, 15, 15, 40]).replace);
     }
 
