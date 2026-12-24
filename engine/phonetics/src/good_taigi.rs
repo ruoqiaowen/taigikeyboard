@@ -174,7 +174,7 @@ fn base_row(s: &Stroke, key: i32) -> Row<'_> {
         8 if poj => {
             return [
                 "i",
-                "ioo",
+                "",
                 "",
                 "iu",
                 "io",
@@ -236,7 +236,7 @@ fn base_row(s: &Stroke, key: i32) -> Row<'_> {
                 if d { "ir" } else { "" },
                 "",
                 "io",
-                "ioo",
+                "",
                 "ia",
                 "in",
             ];
@@ -276,7 +276,7 @@ fn tails<'a>(s: &Stroke, base: &str) -> Option<Row<'a>> {
         "iu" | "ai" | "au" | "ui" | "ue" | "oe" | "iau" | "uai" | "oai" => "h nn",
         "ir" => "h p t k m n ng",
         "er" => "h k m",
-        "oo" | "ioo" | "ere" | "or" | "ior" | "ee" | "ng" | "nn" => "h",
+        "oo" | "ere" | "or" | "ior" | "ee" | "ng" | "nn" => "h",
         _ if base.ends_with("nn") => return Some(["h", "", "", "h", "", "-á", "", "", ""]),
         _ if nasal_stem(base).is_some() => "ng nn m",
         _ if ["m", "ng", "nn"].iter().any(|v| base.ends_with(v)) => "h",
@@ -1392,6 +1392,25 @@ mod tests {
             flick(12, &[0, -100, 60, 0, 0, 120, 0, 100, 180], "").tokens,
             ["iannh"]
         );
+    }
+
+    #[test]
+    fn i_flicks_keep_io_without_an_ioo_slot() {
+        for (mode, key, removed, io) in [("tl", 12, 6, 5), ("tps", 12, 6, 5), ("poj", 8, 1, 4)] {
+            for dialect in [false, true] {
+                for direct_ng in [false, true] {
+                    let s = Stroke {
+                        mode: mode.into(),
+                        dialect,
+                        direct_ng,
+                        ..Default::default()
+                    };
+                    let choices = row(&s, key);
+                    assert_eq!(choices[removed], "");
+                    assert_eq!(choices[io], "io");
+                }
+            }
+        }
     }
 
     #[test]
