@@ -124,6 +124,75 @@ final class ActionHandlerGestureAutoSpaceTests: XCTestCase {
         XCTAssertEqual(proxy.fullDocument, "「」")
     }
 
+    func testGridSimulatorScreens() throws {
+        let settings = SharedSettings.shared
+        let prior = settings.shownLayout(in: .tl)
+        defer { settings.chooseLayout(prior, for: .tl) }
+        settings.chooseLayout(.goodTaigi(nil), for: .tl)
+        settings.candidateDisplayMode = .sideBySide
+        settings.storedIsHanjiFirst = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        root.view.backgroundColor = .systemBackground
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let text = UITextView()
+        text.font = .systemFont(ofSize: 25)
+        text.isEditable = false
+        root.view.addSubview(text)
+        root.addChild(controller)
+        root.view.addSubview(controller.view)
+        controller.didMove(toParent: root)
+        func snap(_ name: String) {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+            let bounds = root.view.bounds
+            let height = max(292, controller.view.intrinsicContentSize.height)
+            controller.view.frame = CGRect(x: 0, y: bounds.height-height, width: bounds.width, height: height)
+            text.frame = CGRect(x: 20, y: 110, width: bounds.width-40, height: bounds.height-height-135)
+            text.text = proxy.fullDocument
+            root.view.layoutIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        snap("01-grid")
+        for c in "likamtsai" {
+            tap(.character(String(c)))
+            if proxy.fullDocument == "likam" { snap("02-likam") }
+        }
+        snap("03-likamtsai")
+        let service = try XCTUnwrap(controller.services.autocompleteService as? TaigiAutocompleteService)
+        let words = service.buildContinuousSuggestions(from: handler.composingManager.fetchContinuousCandidates())
+        let index = GoodTaigiKeys.punctuationChoice(words, selected: 0, hanji: true)
+        if words.indices.contains(index) {
+            handler.handle(CandidateCellHelper.suggestionToHandle(for: words[index], isHanjiFirst: true, isTPSLayout: false))
+        }
+        _ = handler.insertGridMark("？")
+        snap("04-question")
+        XCTAssertEqual(proxy.fullDocument, "你敢知？")
+        if let pair = handler.insertGridMark("「」") {
+            snap("05-pair")
+            XCTAssertTrue(handler.deleteGridPair(pair))
+            snap("06-deleted")
+        }
+        for c in "huetshiatsiam" { tap(.character(String(c))) }
+        snap("07-repeat-input")
+        var request = Taigi_Engine_GoodTaigiStroke()
+        request.mode = "tl"
+        request.key = 17
+        request.raw = handler.composingManager.rawInput
+        request.path = [0,0,40]
+        request.previous = try XCTUnwrap(RustEngineBridge.goodTaigi(request)).endpoint
+        let result = try XCTUnwrap(RustEngineBridge.goodTaigi(request))
+        for c in result.tokens.joined() { tap(.character(String(c))) }
+        snap("08-repeat")
+        XCTAssertEqual(handler.composingManager.rawInput, "huetshiatsiam-tsiam")
+    }
+
     private func typeWordAndReturn(_ letters: String) {
         for ch in letters {
             tap(.character(String(ch)))
