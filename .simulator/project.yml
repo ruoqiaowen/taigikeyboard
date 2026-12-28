@@ -1,0 +1,33 @@
+name: Pad
+options:
+  bundleIdPrefix: org.gridtrial
+  deploymentTarget:
+    iOS: '17.0'
+settings:
+  GENERATE_INFOPLIST_FILE: YES
+  SWIFT_VERSION: '5.0'
+  TARGETED_DEVICE_FAMILY: '1'
+targets:
+  Pad:
+    type: application
+    platform: iOS
+    sources: [Pad]
+    settings:
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+      INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+  GridUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Pad
+    settings:
+      TEST_TARGET_NAME: Pad
+schemes:
+  Trial:
+    build:
+      targets:
+        Pad: all
+        GridUITests: [test]
+    test:
+      targets: [GridUITests]

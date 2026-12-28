@@ -1,4 +1,4 @@
-name: GoodTaigi simulator checks
+name: GoodTaigi keyboard extension UI
 on:
   push:
     branches: [test/goodtaigi-ios-grid-311]
@@ -14,7 +14,7 @@ jobs:
   test:
     name: iOS TaigiKeyboardTests
     if: github.repository == 'ruoqiaowen/taigikeyboard' && github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: macos-latest
     timeout-minutes: 45
     env:
       # Only the runner's simulator architecture is linked by TaigiKeyboardTests;
@@ -112,28 +112,67 @@ jobs:
               fh.write(f"udid={udid}\n")
           EOF
 
-      - name: Run TaigiKeyboardTests via tools/ios-test.sh
-        # Shorter than the 45-min job timeout so a hang fails this step and
-        # still runs the `if: failure()` artifact-upload steps below.
-        timeout-minutes: 25
-        run: |
-          bash tools/ios-test.sh \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
-            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
-            -resultBundlePath "$RUNNER_TEMP/TaigiKeyboardTests.xcresult"
 
-      - name: Collect simulator screenshots
+      - name: Select TL grid for the test installation and expose its touch frame
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          root = Path('ios/Sources/TaigiKeyboard/KeyboardExtension')
+          p = root / 'KeyboardViewController.swift'
+          p.write_text(p.read_text().replace('        LoggerFactory.install', """        SharedSettings.shared.inputMode = .tl
+                  SharedSettings.shared.chooseLayout(.goodTaigi(nil), for: .tl)
+                  SharedSettings.shared.candidateDisplayMode = .sideBySide
+                  SharedSettings.shared.storedIsHanjiFirst = true
+                  LoggerFactory.install""", 1))
+          p = root / 'GoodTaigiTouchSurface.swift'
+          p.write_text(p.read_text().replace('        view.isMultipleTouchEnabled = true', """        view.isAccessibilityElement = true
+                  view.accessibilityIdentifier = "GoodTaigiGridTouch"
+                  view.isMultipleTouchEnabled = true"""))
+          PYTHON
+          echo "DEVICE=${{ steps.sim.outputs.udid }}" >> "$GITHUB_ENV"
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+      - name: Compile and install keyboard
+        run: |
+          set -euo pipefail
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          mkdir proof
+          xcodebuild -quiet -project ios/TaigiKeyboard.xcodeproj -scheme TaigiKeyboard -destination "platform=iOS Simulator,id=$DEVICE" -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" -derivedDataPath "$RUNNER_TEMP/dd" ONLY_ACTIVE_ARCH=YES build
+          xcrun simctl install "$DEVICE" "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/TaigiKeyboard.app"
+          xcrun simctl launch "$DEVICE" com.siansiansu.TaigiKeyboard
+          sleep 3
+          xcrun simctl io "$DEVICE" screenshot proof/host.png
+          xcrun simctl terminate "$DEVICE" com.siansiansu.TaigiKeyboard
+          if ! command -v xcodegen; then HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen; fi
+          cd .simulator && xcodegen generate
+          xcodebuild -quiet -project Pad.xcodeproj -scheme Trial -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ui" build-for-testing
+      - name: Exercise the keyboard in an independent UITextView
+        run: |
+          set -eo pipefail
+          for t in Enable Input; do
+            if [ "$t" = Input ]; then
+              (for j in $(seq 1 75); do xcrun simctl io "$DEVICE" screenshot --type=jpeg proof/frame-$j.jpg 2>/dev/null; sleep 0.8; done) &
+              capture=$!
+            fi
+            xcodebuild -project .simulator/Pad.xcodeproj -scheme Trial -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath "$RUNNER_TEMP/ui" -parallel-testing-enabled NO -only-testing:GridUITests/Grid/test$t -resultBundlePath "$RUNNER_TEMP/$t.xcresult" test-without-building | tee proof/$t.txt
+          done
+          kill "$capture" || true
+      - name: Collect evidence
         if: always()
         run: |
-          mkdir -p proof
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/TaigiKeyboardTests.xcresult" --output-path proof/shots
+          for t in Enable Input; do
+            if [ -d "$RUNNER_TEMP/$t.xcresult" ]; then
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$t.xcresult" --output-path proof/$t
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: GoodTaigi
+          name: GridUI
           retention-days: 1
           path: |
-            proof/shots/*.png
-            proof/shots/*.jpg
-            proof/shots/*.jpeg
-            proof/shots/manifest.json
+            proof/*.txt
+            proof/**/*.png
+            proof/**/*.jpg
+            proof/**/*.jpeg
+            proof/*/manifest.json
