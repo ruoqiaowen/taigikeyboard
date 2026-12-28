@@ -14,12 +14,12 @@ jobs:
   test:
     name: iOS TaigiKeyboardTests
     if: github.repository == 'ruoqiaowen/taigikeyboard' && github.event.repository.private == false
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 45
     env:
       # Only the runner's simulator architecture is linked by TaigiKeyboardTests;
       # release/TestFlight builds keep all three defaults in build-xcframework.sh.
-      TAIGI_IOS_TARGETS: aarch64-apple-ios-sim
+      TAIGI_IOS_TARGETS: x86_64-apple-ios
       # Test build only: thin LTO over 16 units cuts Rust link time while
       # keeping the same codegen semantics (matching macos.yml).
       CARGO_PROFILE_RELEASE_LTO: "thin"
@@ -35,7 +35,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
 
       - name: Add iOS simulator Rust target
-        run: rustup target add aarch64-apple-ios-sim
+        run: rustup target add x86_64-apple-ios
 
       - name: Record Xcode
         id: xcode
@@ -47,7 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: engine
-          key: ios-sim-dev
+          key: ios-intel-sim-dev
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build dev iOS simulator xcframework
@@ -113,6 +113,19 @@ jobs:
           EOF
 
 
+      - name: Run TaigiKeyboardTests via tools/ios-test.sh
+        # Shorter than the 45-min job timeout so a hang fails this step and
+        # still runs the `if: failure()` artifact-upload steps below.
+        id: units
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          bash tools/ios-test.sh \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/TaigiKeyboardTests.xcresult"
+
       - name: Select TL grid for the test installation and expose its touch frame
         run: |
           python3 - <<'PYTHON'
@@ -160,7 +173,7 @@ jobs:
       - name: Collect evidence
         if: always()
         run: |
-          for t in Enable Input; do
+          for t in Enable Input TaigiKeyboardTests; do
             if [ -d "$RUNNER_TEMP/$t.xcresult" ]; then
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$t.xcresult" --output-path proof/$t
             fi
@@ -176,3 +189,6 @@ jobs:
             proof/**/*.jpg
             proof/**/*.jpeg
             proof/*/manifest.json
+
+      - if: steps.units.outcome == 'failure'
+        run: exit 1
